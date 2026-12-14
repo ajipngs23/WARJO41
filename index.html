@@ -572,21 +572,24 @@ async function viewCheckout(){
   const berat = S.cart.reduce((a,b)=>a+b.berat*b.qty,0), sub = S.cart.reduce((a,b)=>a+b.harga*b.qty,0);
   CO = { berat, sub, tarif, mode:'api', tujuan:null, svc:null, opsi:[], kurir:'jnt', gs:null, opsiJnt:[] };
   app.innerHTML = `<h1>Checkout</h1><div class="two"><div class="card">
-    <h2 style="margin-top:0">Alamat penerima</h2>
+    <h2 style="margin-top:0">Alamat pengiriman</h2>
+    <label class="svc"><input type="checkbox" id="samaDom" onchange="pakaiDomisili()"><div style="flex:1"><b>Kirim ke alamat domisili saya</b><div class="mut">${esc([p.alamat,p.kecamatan,p.kota,p.kodepos].filter(Boolean).join(', '))}</div></div></label>
     <div class="row"><div><label>Nama penerima</label><input id="nm" value="${esc(p.nama)}"></div><div><label>No. HP</label><input id="hp" value="${esc(p.no_hp)}" inputmode="numeric" pattern="0[0-9]{8,14}" maxlength="15" title="Hanya angka, diawali 0, 9–15 digit (mis. 081234567890)" oninput="this.value=this.value.replace(/[^0-9]/g,'').replace(/^62/,'0')" placeholder="08xxxxxxxxxx"></div></div>
-    <label>Alamat lengkap (jalan, no rumah, RT/RW, kelurahan)</label><textarea id="al" rows="2">${esc(p.alamat)}</textarea>
+    <label>Alamat pengiriman (jalan, no rumah, RT/RW, kelurahan)</label><textarea id="al" rows="2" placeholder="Ketik alamat tujuan paket, atau centang alamat domisili di atas"></textarea>
     <label>Kota / kecamatan tujuan</label>
-    <div id="tujuanBox"><input id="cari" placeholder="Ketik min. 3 huruf, mis. Wonokromo" value="${esc(p.kecamatan||p.kota)}"><div id="sugg"></div></div>
-    <div class="row"><div><label>Kode pos</label><input id="kp" value="${esc(p.kodepos)}" inputmode="numeric"></div></div>
+    <div id="tujuanBox"><input id="cari" placeholder="Ketik min. 3 huruf, mis. Wonokromo"><div id="sugg"></div></div>
+    <div class="row"><div><label>Kode pos</label><input id="kp" inputmode="numeric"></div></div>
     <label>Catatan (opsional)</label><input id="ct">
     ${gosendAktif() ? `<h2>Kurir</h2>
     <label class="svc"><input type="radio" name="kr" value="jnt" checked onchange="pilihKurir()"><div style="flex:1"><img src="icons/kurir-jnt.png" alt="J&T Express" class="logo-kr"><div class="mut">Antar kota / luar kota</div></div></label>
     <label class="svc"><input type="radio" name="kr" value="gosend" onchange="pilihKurir()"><div style="flex:1"><img src="icons/kurir-gosend.png" alt="GoSend" class="logo-kr"><div class="mut">Instant / Same Day · dalam kota, maks ${GS_TARIF.maksKm} km</div></div></label>
     <div id="gsBox" style="display:none;margin-top:8px">
-      <label>Titik lokasi penerima (wajib untuk GoSend)</label>
-      <button type="button" class="btn o blk" onclick="gsGps()">📍 Pakai lokasi saya sekarang (GPS)</button>
-      <input id="gsLink" placeholder="atau tempel link Google Maps / koordinat '-7.27, 112.59'" style="margin-top:6px">
+      <div class="card" style="box-shadow:none;border:2px solid var(--err);padding:10px;margin:0 0 8px"><b>📍 Mau dikirim ke mana?</b><div class="mut" style="color:inherit">Driver GoSend mengantar ke <b>titik peta</b> di bawah, dan ongkir dihitung dari jarak toko ke titik itu. Kalau setelah pesan minta diantar ke tempat lain, ongkir dihitung ulang.</div></div>
+      <label>Titik lokasi pengiriman (wajib untuk GoSend)</label>
+      <button type="button" class="btn o blk" onclick="gsGps()">📍 Kirim ke lokasi saya sekarang (GPS)</button>
+      <input id="gsLink" placeholder="atau tempel link Google Maps / koordinat alamat tujuan, mis. '-7.27, 112.59'" style="margin-top:6px">
       <div class="mut" id="gsInfo">Titik belum dipilih.</div><div id="gsPeta" style="margin-top:6px"></div>
+      <label class="svc" style="margin-top:8px"><input type="checkbox" id="gsYakin"><div style="flex:1"><b>Titik di peta sudah benar</b><div class="mut">Barang saya terima di titik ini, sesuai alamat pengiriman di atas.</div></div></label>
     </div>` : ''}
     <h2 id="svcJudul">Layanan J&T</h2><div id="svc" class="mut">Pilih kota tujuan dulu.</div>
     </div>
@@ -615,6 +618,14 @@ async function viewCheckout(){
     let tm; $('#cari').oninput = e => { clearTimeout(tm); tm = setTimeout(()=>cariTujuan(e.target.value), 400); };
     if ($('#cari').value.length >= 3) cariTujuan($('#cari').value);
   }
+}
+function pakaiDomisili(){
+  const on = $('#samaDom').checked, p = S.profile || {};
+  $('#al').value = on ? (p.alamat||'') : ''; $('#al').readOnly = on;
+  $('#kp').value = on ? (p.kodepos||'') : '';
+  if ($('#cari')) { $('#cari').value = on ? (p.kecamatan||p.kota||'') : ''; CO.tujuan = null; CO.opsiJnt = []; if (CO.kurir==='jnt') { CO.opsi = []; CO.svc = null; $('#svc').innerHTML = 'Pilih kota tujuan dulu.'; hitungTotal(); }
+    if (on && $('#cari').value.length >= 3) cariTujuan($('#cari').value); }
+  if (!on) $('#al').focus();
 }
 async function cekOngkirApi(){
   try { const { data } = await sb.functions.invoke('ongkir-jnt', { body:{ action:'search', q:'xx' } }); return data && data.ok; }
@@ -723,21 +734,21 @@ document.addEventListener('input', e => { if (e.target.id !== 'gsLink') return;
 });
 async function buatPesanan(){
   const nama = $('#nm').value.trim(), hp = $('#hp').value.trim(), alamat = $('#al').value.trim();
-  if (!nama || !hp || !alamat) return toast('Lengkapi nama, HP, dan alamat', true);
+  if (!nama || !hp || !alamat) return toast('Lengkapi nama, HP, dan alamat pengiriman', true);
   if (!/^0[0-9]{8,14}$/.test(hp)) { $('#hp').focus(); return toast('No. HP hanya angka, diawali 0 (mis. 081234567890)', true); }
   const gs = CO.kurir === 'gosend';
   if (!gs && CO.mode === 'manual' && $('#kotaM')?.value === 'lain') CO.tujuan.kota = $('#kotaLain').value.trim();
   if (!gs && (!CO.tujuan || !CO.tujuan.kota && !CO.tujuan.label)) return toast('Pilih kota tujuan', true);
-  if (gs && !CO.gs) return toast('Pilih titik lokasi penerima untuk GoSend', true);
+  if (gs && !CO.gs) return toast('Pilih titik lokasi pengiriman untuk GoSend', true);
+  if (gs && !$('#gsYakin').checked) { $('#gsYakin').focus(); return toast('Pastikan titik peta GoSend sudah benar, lalu centang konfirmasinya', true); }
   if (!CO.svc) return toast(gs ? 'Ongkir GoSend belum tersedia' : 'Pilih layanan J&T', true);
   const b = $('#buat'); b.disabled = true;
   try {
     const tj = CO.tujuan || {};
     const kirim = { nama, hp, alamat, kota: tj.kota || '', kecamatan: tj.kecamatan || '', kodepos: $('#kp').value.trim(),
-      tujuan_id: gs ? `${CO.gs.la.toFixed(6)},${CO.gs.lo.toFixed(6)}` : String(tj.id||''), kurir: gs ? 'GoSend' : 'J&T', layanan: CO.svc.layanan, ongkir: CO.svc.ongkir, etd: CO.svc.etd || '', catatan: $('#ct').value.trim(), metode_bayar: metodeDipilih(), dp_persen: dpDipilih() };
+      tujuan_id: gs ? `${CO.gs.la.toFixed(6)},${CO.gs.lo.toFixed(6)}` : String(tj.id||''), kurir: gs ? 'GoSend' : 'J&T', layanan: CO.svc.layanan, ongkir: CO.svc.ongkir, etd: CO.svc.etd || '', catatan: [$('#samaDom').checked ? 'Kirim ke alamat domisili' : 'Kirim ke alamat lain (bukan domisili)', $('#ct').value.trim()].filter(Boolean).join(' · '), metode_bayar: metodeDipilih(), dp_persen: dpDipilih() };
     const kode = ok(await sb.rpc('create_order', { p_items: S.cart.map(c=>({ id:c.id, qty:c.qty, satuan:c.satuan||'pack' })), p_kirim: kirim }));
-    // simpan alamat ke profil
-    await sb.from('profiles').update({ alamat, kota: kirim.kota, kecamatan: kirim.kecamatan, kodepos: kirim.kodepos }).eq('id', S.session.user.id);
+    // alamat pengiriman tidak menimpa alamat domisili di profil
     const o = ok(await sb.from('orders').select('*').eq('kode', kode).single());
     S.cart = []; saveCart();
     ORD_TERAKHIR = o;
@@ -754,7 +765,7 @@ function waLink(o, bayar){
   const lines = [`*PESANAN ${o.kode}*`, `${S.settings.nama_toko||''}`, '',
     ...o.items.map(i=>`• ${namaItemTxt(i)} x${i.qty} = ${rp(i.harga*i.qty)}`), '',
     `Subtotal: ${rp(o.subtotal)}`, (o.kurir==='GoSend' ? `Ongkir GoSend ${o.layanan} (${o.etd||''}): ${rp(o.ongkir)}` : `Ongkir J&T ${o.layanan} (${kgJnt(o.berat_gram)} kg): ${rp(o.ongkir)}`), `*Total: ${rp(o.total)}*`, o.dp_persen ? `DP ${o.dp_persen}%: ${rp(o.dp_nominal)} · Sisa pelunasan: ${rp(o.total - o.dp_nominal)}` : '', '',
-    `Penerima: ${o.penerima_nama} (${o.penerima_hp})`, `Alamat: ${o.penerima_alamat}, ${[o.penerima_kecamatan,o.penerima_kota,o.penerima_kodepos].filter(Boolean).join(', ')}`,
+    `Penerima: ${o.penerima_nama} (${o.penerima_hp})`, `Alamat kirim: ${o.penerima_alamat}, ${[o.penerima_kecamatan,o.penerima_kota,o.penerima_kodepos].filter(Boolean).join(', ')}`,
     o.kurir==='GoSend' && o.tujuan_id ? `Titik lokasi: https://www.google.com/maps?q=${o.tujuan_id}` : '',
     o.catatan ? `Catatan: ${o.catatan}` : '', bayar ? `\nSaya sudah bayar via ${o.metode_bayar==='transfer'?`transfer ${S.settings.bank_nama||'bank'}`:'QRIS'} untuk ${jenisTagihan(o)} sebesar ${rp(tagihan(o))}. Bukti bayar saya lampirkan.` : ''].filter(x=>x!==null);
   const no = String(S.settings.wa_toko||'').replace(/\D/g,'').replace(/^0/,'62');
@@ -904,7 +915,7 @@ async function tukar(id, nama, poin){
 
 /* ================= MEMBER: PROFIL ================= */
 const hpValid = h => /^0[0-9]{8,14}$/.test(String(h||'').trim());
-const profilKurang = p => [!hpValid(p?.no_hp) && 'No. HP (angka, diawali 0)', !String(p?.alamat||'').trim() && 'alamat penerima'].filter(Boolean);
+const profilKurang = p => [!hpValid(p?.no_hp) && 'No. HP (angka, diawali 0)', !String(p?.alamat||'').trim() && 'alamat domisili'].filter(Boolean);
 /* ---------- cari wilayah → isi kecamatan, kota & kode pos otomatis (RajaOngkir) ---------- */
 const judulKata = t => String(t||'').toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
 function pasangCariWilayah(inp, box, pilih){
@@ -930,7 +941,7 @@ function viewProfil(){
     <form id="f"><label>Nama</label><input name="nama" value="${esc(p.nama)}" required>
     <label>No. HP / WhatsApp</label><input name="no_hp" value="${esc(p.no_hp)}" required inputmode="numeric" pattern="0[0-9]{8,14}" maxlength="15" title="Hanya angka, diawali 0, 9–15 digit (mis. 081234567890)" oninput="this.value=this.value.replace(/[^0-9]/g,'').replace(/^62/,'0')" placeholder="08xxxxxxxxxx">
     ${S.balikCheckout && profilKurang(p).length ? `<div class="card" style="box-shadow:none;border:1px solid var(--pri);background:var(--pri-l);padding:10px;margin:6px 0">📝 Lengkapi <b>${profilKurang(p).join(' & ')}</b> untuk melanjutkan pesanan.</div>` : ''}
-    <label>Alamat penerima</label><textarea name="alamat" rows="2" placeholder="Nama jalan, nomor rumah, RT/RW, kelurahan">${esc(p.alamat)}</textarea>
+    <label>Alamat domisili (tempat tinggal)</label><textarea name="alamat" rows="2" placeholder="Nama jalan, nomor rumah, RT/RW, kelurahan">${esc(p.alamat)}</textarea>
     <label>Kecamatan / kelurahan</label><input name="kecamatan" value="${esc(p.kecamatan)}" placeholder="Ketik lalu pilih, mis. Rungkut" autocomplete="off"><div id="wilSug"></div>
     <div class="row"><div><label>Kota</label><input name="kota" value="${esc(p.kota)}"></div><div><label>Kode pos</label><input name="kodepos" value="${esc(p.kodepos)}" inputmode="numeric" maxlength="5" oninput="this.value=this.value.replace(/[^0-9]/g,'')"></div></div>
     <button class="btn blk" style="margin-top:14px">Simpan</button></form>
