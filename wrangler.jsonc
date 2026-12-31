@@ -1,5 +1,6 @@
 {
-  // WARJO41: aset statis + Worker kecil untuk cache foto (/img/*). Develop Program By (Fuad&Norman)
+  // WARJO41 mode split: aset statis + Worker. Katalog & foto di Cloudflare D1, member/pesanan di Supabase.
+  // Develop Program By (Fuad&Norman)
   "name": "warjo41",
   "main": "worker.js",
   "compatibility_date": "2026-11-01",
@@ -7,5 +8,9 @@
     "directory": ".",
     "binding": "ASSETS",
     "run_worker_first": ["/img/*", "/api/*"]
-  }
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "warjo41-katalog", "database_id": "075762f9-e4a8-4b01-8416-f63973cf54f8" }
+  ],
+  "triggers": { "crons": ["*/30 * * * *"] }
 }

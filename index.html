@@ -207,8 +207,8 @@ footer{text-align:center;color:var(--mut);font-size:12px;padding:24px 10px 40px}
 <script>
 /* ================= KONFIGURASI ================= */
 const DEMO_MODE = false; // true = data di browser (tanpa server). false = pakai backend
-const SUPABASE_URL = 'https://cxudofsykdxrnowagwgb.supabase.co';
-const SUPABASE_ANON_KEY = 'sb_publishable_5z9BNrsp-XduyPw_aWJE_g_CiBLTprC';
+const SUPABASE_URL = 'https://zjvhmgyafutqwdecmktb.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_TskfsiiZ_h_dcHjrHVUxuw_cJw-xA9y';
 /* =============================================== */
 
 // link reset password dari email membawa "type=recovery" di alamat — dicatat sebelum Supabase membersihkannya
@@ -274,8 +274,8 @@ async function loadProfile(){
 }
 /* ---------- foto via cache Cloudflare (/img/...) + lazy load ---------- */
 let CDN_OK = false;
-const FOTO_PREFIX = SUPABASE_URL + '/storage/v1/object/public/foto/';
-const cdn = u => (CDN_OK && typeof u === 'string' && u.startsWith(FOTO_PREFIX)) ? '/img/' + u.slice(FOTO_PREFIX.length) : u;
+const FOTO_RE = /^https:\/\/[a-z0-9]+\.supabase\.co\/storage\/v1\/object\/public\/foto\//; // link foto Supabase (lama/baru) → /img/ (D1)
+const cdn = u => (CDN_OK && typeof u === 'string' && FOTO_RE.test(u)) ? '/img/' + u.replace(FOTO_RE, '') : u;
 // Data publik lewat cache Cloudflare (/api/publik); admin & bila gagal → langsung Supabase
 let PUB = null, PUB_T = 0;
 async function publik(){
@@ -283,7 +283,10 @@ async function publik(){
   if (PUB && Date.now() - PUB_T < 60000) return PUB;
   try { const r = await fetch('/api/publik'); if (!r.ok) return null; PUB = await r.json(); PUB_T = Date.now(); return PUB; } catch { return null; }
 }
-const segarkanPublik = () => { PUB = null; if (CDN_OK) fetch('/api/publik?segar=1').catch(()=>{}); }; // dipanggil admin setelah ubah data
+// salin katalog Supabase → D1. Admin: semua tabel; member: t='produk'/'hadiah' (stok) setelah order/batal/tukar
+const tokenku = async () => (await sb.auth.getSession()).data.session?.access_token || '';
+async function segarkanPublik(t){ PUB = null; if (!CDN_OK || !S.session) return;
+  try { await fetch('/api/sync' + (t ? '?t=' + t : ''), { method:'POST', headers:{ authorization:'Bearer ' + await tokenku() } }); } catch {} }
 async function cekCdn(){
   try { CDN_OK = sessionStorage.getItem('cdn') === '1'; } catch {}
   if (DEMO_MODE || CDN_OK) return;
@@ -749,6 +752,7 @@ async function buatPesanan(){
     const kirim = { nama, hp, alamat, kota: tj.kota || '', kecamatan: tj.kecamatan || '', kodepos: $('#kp').value.trim(),
       tujuan_id: gs ? `${CO.gs.la.toFixed(6)},${CO.gs.lo.toFixed(6)}` : String(tj.id||''), kurir: gs ? 'GoSend' : 'J&T', layanan: CO.svc.layanan, ongkir: CO.svc.ongkir, etd: CO.svc.etd || '', catatan: [$('#samaDom').checked ? 'Kirim ke alamat domisili' : 'Kirim ke alamat lain (bukan domisili)', $('#ct').value.trim()].filter(Boolean).join(' · '), metode_bayar: metodeDipilih(), dp_persen: dpDipilih() };
     const kode = ok(await sb.rpc('create_order', { p_items: S.cart.map(c=>({ id:c.id, qty:c.qty, satuan:c.satuan||'pack' })), p_kirim: kirim }));
+    segarkanPublik('produk'); // stok di katalog D1 ikut berkurang
     // alamat pengiriman tidak menimpa alamat domisili di profil
     const o = ok(await sb.from('orders').select('*').eq('kode', kode).single());
     S.cart = []; saveCart();
@@ -886,7 +890,7 @@ async function viewPesanan(){
       <td style="white-space:nowrap">${o.status!=='batal' && tagihan(o) > 0 && (o.status==='menunggu' || o.status_bayar==='dp') ? `<button class="btn sm" onclick="bukaBayar(PS_LIST.find(x=>x.id===${o.id}))">${o.status_bayar==='dp' ? 'Bayar Pelunasan' : 'Bayar'}</button> `:''}<a class="btn wa sm" href="${waLink(o, o.status==='menunggu' || o.status_bayar==='dp')}" target="_blank">WA</a> ${o.status==='menunggu'?`<button class="btn g sm" onclick="batalOrder(${o.id})">Batal</button>`:''}</td></tr>`).join('')}
     </table></div>` : '<div class="empty">Belum ada pesanan.</div>'}`;
 }
-async function batalOrder(id){ if(!confirm('Batalkan pesanan ini?')) return; try{ ok(await sb.rpc('cancel_order',{p_id:id})); toast('Pesanan dibatalkan'); route(); }catch(e){fail(e)} }
+async function batalOrder(id){ if(!confirm('Batalkan pesanan ini?')) return; try{ ok(await sb.rpc('cancel_order',{p_id:id})); segarkanPublik('produk'); toast('Pesanan dibatalkan'); route(); }catch(e){fail(e)} }
 
 /* ================= LACAK RESI J&T ================= */
 async function lacakResi(resi){
@@ -932,7 +936,7 @@ async function viewPoin(){
 }
 async function tukar(id, nama, poin){
   if (!confirm(`Tukar ${poin} poin dengan "${nama}"?`)) return;
-  try { ok(await sb.rpc('redeem_reward', { p_reward:id })); toast('Penukaran diajukan, menunggu persetujuan admin'); viewPoin(); } catch(e){ fail(e); }
+  try { ok(await sb.rpc('redeem_reward', { p_reward:id })); segarkanPublik('hadiah'); toast('Penukaran diajukan, menunggu persetujuan admin'); viewPoin(); } catch(e){ fail(e); }
 }
 
 /* ================= MEMBER: PROFIL ================= */
@@ -1083,7 +1087,7 @@ async function pelunasanDiterima(id){
     viewAdminPesanan(); } catch(e){ fail(e); }
 }
 async function setStatus(id, s){ try { ok(await sb.from('orders').update({ status:s }).eq('id',id)); toast('Status: '+s); viewAdminPesanan(); } catch(e){ fail(e); } }
-async function batalAdmin(id){ if(!confirm('Batalkan pesanan? Stok akan dikembalikan.')) return; try { ok(await sb.rpc('cancel_order',{p_id:id})); toast('Dibatalkan'); viewAdminPesanan(); } catch(e){ fail(e); } }
+async function batalAdmin(id){ if(!confirm('Batalkan pesanan? Stok akan dikembalikan.')) return; try { ok(await sb.rpc('cancel_order',{p_id:id})); segarkanPublik(); toast('Dibatalkan'); viewAdminPesanan(); } catch(e){ fail(e); } }
 function cetakTerpilih(){ if(!AP.sel.size) return toast('Centang pesanan dulu', true); cetakLabel([...AP.sel]); }
 async function cetakBelum(){
   const d = ok(await sb.from('orders').select('id').in('status',['dikonfirmasi','dikirim']).is('dicetak_at',null));
@@ -1168,8 +1172,14 @@ function kompresFoto(file, maks){
 async function uploadFoto(file, folder){
   const blob = await kompresFoto(file, folder === 'iklan' ? 1200 : 900);
   const path = `${folder}/${Date.now()}-${file.name.replace(/\.[^.]+$/,'').replace(/[^\w]/g,'_').slice(0,40)}.jpg`;
-  ok(await sb.storage.from('foto').upload(path, blob, { upsert:true, contentType: blob.type || 'image/jpeg', cacheControl: '31536000' }));
-  return sb.storage.from('foto').getPublicUrl(path).data.publicUrl;
+  return kirimFile(path, blob, blob.type || 'image/jpeg');
+}
+// simpan file ke Cloudflare D1 lewat Worker (khusus admin), hasil: /img/<path>
+async function kirimFile(path, body, type){
+  const r = await fetch('/api/foto?path=' + encodeURIComponent(path), { method:'POST', headers:{ 'content-type': type, authorization:'Bearer ' + await tokenku() }, body });
+  const j = await r.json().catch(()=>({}));
+  if (!r.ok) throw new Error(j.error || ('Upload gagal ' + r.status));
+  return j.url;
 }
 let APR = [];
 async function viewAdminProduk(){
@@ -1391,8 +1401,7 @@ const isVideo = u => /\.(mp4|webm|mov)(\?|#|$)/i.test(String(u||''));
 async function uploadVideo(file, folder){
   const ext = (file.type === 'video/webm') ? 'webm' : 'mp4';
   const path = `${folder}/${Date.now()}-${file.name.replace(/\.[^.]+$/,'').replace(/[^\w]/g,'_').slice(0,40)}.${ext}`;
-  ok(await sb.storage.from('foto').upload(path, file, { upsert:true, contentType: file.type || 'video/mp4', cacheControl: '31536000' }));
-  return sb.storage.from('foto').getPublicUrl(path).data.publicUrl;
+  return kirimFile(path, file, file.type || 'video/mp4');
 }
 let AI = [], AI_TAB = 'popup';
 async function viewAdminIklan(){
@@ -1583,7 +1592,7 @@ async function viewAdminPengaturan(){
     if (!$('#cbTf').checked && !$('#cbQr').checked) return toast('Centang minimal satu metode pembayaran', true);
     if ($('#cbTf').checked && !($('[name=bank_nama]').value.trim() && $('[name=bank_norek]').value.trim())) { $('#boxTf').style.display = 'block'; return toast('Isi nama bank & nomor rekening untuk Transfer Bank', true); }
     try { const fl = $('#fl').files[0]; if (fl) $('[name=logo_url]').value = await uploadFoto(fl, 'logo'); const fbg = $('#fbg').files[0]; if (fbg) $('[name=banner_url]').value = await uploadFoto(fbg, 'iklan'); const fq = $('#fq').files[0]; if (fq) { const path = `qris/${Date.now()}.${(fq.name.split('.').pop()||'jpg').toLowerCase()}`; ok(await sb.storage.from('foto').upload(path, fq, { upsert:true, contentType: fq.type })); $('[name=qris_url]').value = sb.storage.from('foto').getPublicUrl(path).data.publicUrl; } const rows = Object.entries(Object.fromEntries(new FormData(e.target))).map(([key,value])=>({key,value}));
-    ok(await sb.from('settings').upsert(rows)); segarkanPublik(); await loadSettings(); toast('Pengaturan disimpan'); } catch(er){ fail(er); } };
+    ok(await sb.from('settings').upsert(rows)); await segarkanPublik(); await loadSettings(); toast('Pengaturan disimpan'); } catch(er){ fail(er); } };
   $('#ft').onsubmit = async e => { e.preventDefault(); try { const fd = Object.fromEntries(new FormData(e.target)); ok(await sb.from('tarif_manual').upsert({ kota:fd.kota.trim(), tarif_per_kg:+fd.tarif_per_kg, etd:fd.etd||'2-3 hari' },{onConflict:'kota'})); viewAdminPengaturan(); } catch(er){ fail(er); } };
   if (api) { let tm; $('#oc').oninput = e => { clearTimeout(tm); tm = setTimeout(async ()=>{
     const q = e.target.value; if (q.length<3) return;
