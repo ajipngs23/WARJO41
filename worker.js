@@ -73,13 +73,19 @@ async function simpanFile(env, path, mime, buf) {
   st.push(env.DB.prepare('INSERT INTO foto(path,mime,size,parts) VALUES (?,?,?,?)').bind(path, mime, u8.length, n));
   await env.DB.batch(st);
 }
-async function ambilFile(env, path) {
+async function ambilFile(env, path, range) {
   const f = await env.DB.prepare('SELECT mime,size,parts FROM foto WHERE path=?').bind(path).first();
   if (!f) return null;
   const parts = await env.DB.prepare('SELECT data FROM foto_part WHERE path=? ORDER BY idx').bind(path).all();
   const out = new Uint8Array(f.size); let o = 0;
   for (const p of parts.results) { const b = new Uint8Array(p.data); out.set(b, o); o += b.length; }
-  return new Response(out, { headers: { 'content-type': f.mime, 'cache-control': SETAHUN, 'access-control-allow-origin': '*' } });
+  const h = { 'content-type': f.mime, 'cache-control': SETAHUN, 'access-control-allow-origin': '*', 'accept-ranges': 'bytes' };
+  const m = /bytes=(\d*)-(\d*)/.exec(range || '');
+  if (m) {                                       // video di iPhone butuh potongan (206)
+    const a = m[1] ? +m[1] : Math.max(0, f.size - +m[2]), b = m[1] && m[2] ? Math.min(+m[2], f.size - 1) : f.size - 1;
+    return new Response(out.subarray(a, b + 1), { status: 206, headers: { ...h, 'content-range': `bytes ${a}-${b}/${f.size}` } });
+  }
+  return new Response(out, { headers: h });
 }
 
 export default {
@@ -119,6 +125,8 @@ export default {
         const path = decodeURIComponent(P.slice(5));
         if (!/^[\w\-./]+$/.test(path) || path.includes('..')) return new Response('Bad path', { status: 400 });
         const cache = caches.default, kunci = new Request(url.origin + '/img/' + path);
+        const range = request.headers.get('range');
+        if (range) { const r = await ambilFile(env, path, range); if (r) return r; }
         let res = await cache.match(kunci);
         if (res) {                                   // foto lama yang masih ada di cache Cloudflare → pindahkan ke D1
           ctx.waitUntil((async () => { if (!await env.DB.prepare('SELECT 1 FROM foto WHERE path=?').bind(path).first())

@@ -15,7 +15,8 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const req = e.request, url = new URL(req.url);
   if (req.method !== 'GET') return;
-  const foto = (url.origin === location.origin && url.pathname.startsWith('/img/') && url.pathname !== '/img/ping')
+  if (url.origin === location.origin && url.pathname.startsWith('/api/')) return; // data katalog: selalu ke jaringan
+  const foto = (url.origin === location.origin && url.pathname.startsWith('/img/') && url.pathname !== '/img/ping' && !/\.(mp4|webm|mov)$/i.test(url.pathname))
     || (/\.supabase\.co$/.test(url.hostname) && url.pathname.includes('/storage/v1/object/public/') && !/\.(mp4|webm|mov)$/i.test(url.pathname));
   if (foto) { // cache-first: foto produk/logo/QRIS jarang berubah (nama file selalu baru saat diganti)
     e.respondWith(caches.open(IMG).then(c => c.match(req).then(hit => hit || fetch(req).then(r => { if (r.ok || r.type === 'opaque') c.put(req, r.clone()); return r; }))));
