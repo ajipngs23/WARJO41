@@ -1181,6 +1181,28 @@ async function kirimFile(path, body, type){
   if (!r.ok) throw new Error(j.error || ('Upload gagal ' + r.status));
   return j.url;
 }
+// ambil foto yang hilang dari cache browser perangkat admin → unggah ulang ke D1
+async function pulihFoto(btn){
+  if (!('caches' in window)) return toast('Browser ini tidak punya cache foto', true);
+  btn.disabled = true; const info = $('#pulihInfo'); info.textContent = 'Mengecek foto…';
+  try {
+    const [pr, rw, pp, st] = await Promise.all([sb.from('products').select('foto_url'), sb.from('rewards').select('foto_url'), sb.from('popups').select('gambar_url'), sb.from('settings').select('value')]);
+    const urls = [...new Set([...(pr.data||[]).map(x=>x.foto_url), ...(rw.data||[]).map(x=>x.foto_url), ...(pp.data||[]).map(x=>x.gambar_url), ...(st.data||[]).map(x=>x.value)]
+      .map(u => cdn(u)).filter(u => typeof u === 'string' && u.startsWith('/img/')))];
+    let hilang = 0, pulih = 0;
+    for (const u of urls) {
+      if ((await fetch(u + '?cek=1', { cache:'no-store' }).catch(()=>({}))).ok) continue; // ?cek: lewati cache service worker
+      hilang++; const path = u.slice(5);
+      const hit = await caches.match(location.origin + u) || await caches.match('https://cxudofsykdxrnowagwgb.supabase.co/storage/v1/object/public/foto/' + path);
+      if (!hit || hit.type === 'opaque') continue;
+      const b = await hit.blob(); if (!b.size) continue;
+      await kirimFile(path, b, b.type || 'image/jpeg'); pulih++;
+      info.textContent = `Dipulihkan ${pulih} dari ${hilang} foto yang hilang…`;
+    }
+    info.textContent = hilang ? `Selesai: ${pulih} dari ${hilang} foto berhasil dipulihkan.${pulih < hilang ? ' Sisanya tidak ada di perangkat ini — coba dari HP lain atau unggah ulang.' : ''}` : 'Semua foto sudah lengkap ✓';
+  } catch (e) { fail(e); info.textContent = ''; }
+  btn.disabled = false;
+}
 let APR = [];
 async function viewAdminProduk(){
   APR = ok(await sb.from('products').select('*').order('nama'));
@@ -1582,6 +1604,9 @@ async function viewAdminPengaturan(){
     <div class="mut">Upload ulang hanya jika QRIS toko berganti. Gambar asli disimpan tanpa dikompres agar tetap bisa di-scan.</div>
     </div>
     <button class="btn blk" style="margin-top:14px">Simpan pengaturan</button></form></div>
+    <div class="card" style="align-self:start"><h2 style="margin-top:0">Pulihkan foto</h2>
+    <p class="mut">Foto yang belum ada di server diambil dari simpanan (cache) HP/laptop ini, lalu diunggah ulang. Jalankan dari HP/laptop yang sering dipakai membuka toko.</p>
+    <button type="button" class="btn o blk" onclick="pulihFoto(this)">🖼️ Pulihkan foto dari perangkat ini</button><div class="mut" id="pulihInfo" style="margin-top:6px"></div></div>
     <div class="card" style="align-self:start"><h2 style="margin-top:0">Tarif manual J&T per kota</h2>
     <button type="button" class="btn o blk" onclick="window.TM_BUKA=!window.TM_BUKA;$('#tmIsi').style.display=TM_BUKA?'block':'none';this.textContent=TM_BUKA?'▲ Tutup tarif manual':'🚚 Lihat / ubah tarif (${tarif.length} kota)'">${window.TM_BUKA?'▲ Tutup tarif manual':`🚚 Lihat / ubah tarif (${tarif.length} kota)`}</button>
     <div id="tmIsi" style="display:${window.TM_BUKA?'block':'none'};margin-top:10px"><p class="mut">Dipakai bila API ongkir belum aktif. Berat dibulatkan aturan J&T (toleransi 0,3 kg).</p>
