@@ -439,7 +439,16 @@ function addCart(id, diam, sat){
   if (terpakai + u.isi > p.stok) { toast(`Stok tidak cukup (sisa ${p.stok} pack)`, true); return false; }
   if (c) c.qty++;
   else S.cart.push({ id:p.id, nama:p.nama, satuan:u.kode, isi:u.isi, harga:u.harga, berat:p.berat_gram*u.isi, foto:p.foto_url, qty:1 });
-  saveCart(); if (!diam) toast(`✓ ${u.label} ditambahkan ke keranjang`); return true;
+  saveCart(); if (!diam) { const mp = pesanMinPack(); toast(`✓ ${u.label} ditambahkan ke keranjang` + (mp ? ` · ${mp}` : '')); } return true;
+}
+/* ----- minimal pembelian (pack), diatur owner di Pengaturan ----- */
+const minPack = () => Math.max(0, parseInt(S.settings.min_pack, 10) || 0);
+const jmlPack = () => S.cart.reduce((a, c) => a + c.qty * (c.isi || 1), 0);
+function pesanMinPack(){
+  const m = minPack(), n = jmlPack();
+  if (!m || n >= m) return '';
+  return n === 0 ? `Yuk, minimal pembelian ${m} pack apa saja baru bisa checkout 👍`
+    : `Kurang ${m - n} pack lagi baru bisa checkout, dulur 👍`;
 }
 /* ----- harga bertingkat PACK / SLOF / BALL ----- */
 function satuanList(p){
@@ -541,7 +550,7 @@ function viewDaftar(){
 
 /* ================= KERANJANG ================= */
 function viewKeranjang(){
-  if (!S.cart.length) { app.innerHTML = `<h1>Keranjang</h1><div class="empty">Keranjang masih kosong.<br><br><a class="btn" href="#/katalog">Lihat katalog</a></div>`; return; }
+  if (!S.cart.length) { app.innerHTML = `<h1>Keranjang</h1><div class="empty">Keranjang masih kosong.${pesanMinPack() ? `<br><b>${pesanMinPack()}</b>` : ''}<br><br><a class="btn" href="#/katalog">Lihat katalog</a></div>`; return; }
   const sub = S.cart.reduce((a,b)=>a+b.harga*b.qty,0), berat = S.cart.reduce((a,b)=>a+b.berat*b.qty,0);
   app.innerHTML = `<h1>Keranjang</h1><div class="two"><div class="tw"><table>
     <tr><th>Produk</th><th>Harga</th><th>Qty</th><th>Subtotal</th><th></th></tr>
@@ -551,7 +560,9 @@ function viewKeranjang(){
     </table></div>
     <div class="card sum"><div><span>Subtotal</span><b>${rp(sub)}</b></div><div><span>Total berat</span><span>${(berat/1000).toLocaleString('id-ID')} kg (J&T: ${kgJnt(berat)} kg)</span></div>
     <p class="mut">Ongkir J&T dihitung di halaman checkout.</p>
-    <a class="btn blk" style="display:block;text-align:center" href="${S.session?'#/checkout':'#/login'}">${S.session?'Checkout':'Masuk untuk checkout'}</a></div></div>`;
+    ${pesanMinPack() ? `<div class="card" style="box-shadow:none;border:1px solid var(--pri);background:var(--pri-l);padding:10px;margin:0 0 10px;font-weight:600">${pesanMinPack()}</div>
+    <a class="btn blk g" style="display:block;text-align:center" href="#/katalog">+ Tambah belanja</a>`
+    : `<a class="btn blk" style="display:block;text-align:center" href="${S.session?'#/checkout':'#/login'}">${S.session?'Checkout':'Masuk untuk checkout'}</a>`}</div></div>`;
 }
 function qty(i, d){ const c = S.cart[i]; c.qty = Math.max(1, c.qty + d); saveCart(); viewKeranjang(); }
 // (stok final dicek ulang di server saat checkout)
@@ -560,6 +571,7 @@ function qty(i, d){ const c = S.cart[i]; c.qty = Math.max(1, c.qty + d); saveCar
 let CO = {};
 async function viewCheckout(){
   if (!S.cart.length) { location.hash = '#/keranjang'; return; }
+  if (pesanMinPack()) { toast(pesanMinPack()); location.hash = '#/keranjang'; return; }
   await loadProfile(); // ambil akses DP terbaru dari admin
   const p = S.profile || {};
   const kurang = profilKurang(p);
@@ -738,6 +750,7 @@ document.addEventListener('input', e => { if (e.target.id !== 'gsLink') return;
 });
 async function buatPesanan(){
   const nama = $('#nm').value.trim(), hp = $('#hp').value.trim(), alamat = $('#al').value.trim();
+  if (pesanMinPack()) return toast(pesanMinPack(), true);
   if (!nama || !hp || !alamat) return toast('Lengkapi nama, HP, dan alamat pengiriman', true);
   if (!/^0[0-9]{8,14}$/.test(hp)) { $('#hp').focus(); return toast('No. HP hanya angka, diawali 0 (mis. 081234567890)', true); }
   const gs = CO.kurir === 'gosend';
@@ -1555,6 +1568,9 @@ async function viewAdminPengaturan(){
     <div class="row" style="margin-top:6px"><button type="button" class="btn o" onclick="ambilGps()">📍 Pakai lokasi saya sekarang (GPS)</button><a class="btn g" id="tbuka" target="_blank" style="text-align:center">🗺 Cek di Google Maps</a></div>
     <div id="tpeta" style="margin-top:8px"></div>
     <div class="mut">Tips: buka Google Maps → tekan lama titik toko → salin koordinat → tempel di kolom atas.</div>
+    <h2>Minimal pembelian</h2>
+    <label>Minimal jumlah pack per pesanan (campur produk apa saja)</label><input name="min_pack" type="number" min="0" step="1" value="${esc(s.min_pack||'0')}">
+    <div class="mut">Isi 0 = tanpa minimal. 1 slof/ball dihitung sesuai isi pack-nya (mis. 1 slof = 10 pack).</div>
     <h2>Ongkir J&T</h2>
     <p class="mut">Status API ongkir: ${api?'<b style="color:var(--ok)">AKTIF</b> (RajaOngkir/Komerce)':'<b style="color:var(--warn)">belum aktif</b> → memakai tarif manual di samping'}</p>
     <label>Kota/kecamatan asal</label><input id="oc" placeholder="Cari kecamatan asal (butuh API aktif)" value="${esc(s.origin_nama)}" ${api?'':'disabled'}><div id="osug"></div>
